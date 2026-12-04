@@ -21,10 +21,15 @@ HTML/CSS/JS로 구성된 회계감사 및 내부회계 서비스 사이트입니
 
 정적 호스팅만으로는 내부회계 문의 API가 동작하지 않습니다. 이번 변경은 문의 수신 연결과 미리보기 확인 후 운영 반영할 초안입니다.
 
+## 이메일 제안서 신청 알림
+
+한길 HTML 메일의 첫 버튼을 수신자별 서명 링크로 바꾸는 기능은 `api/proposal-request.js`에 분리되어 있습니다. GET은 신청 확인 화면만 표시하고, 확인 POST만 서버에 설정된 관리자 주소로 알림을 요청합니다. 설정과 테스트 절차는 [이메일 버튼 설정 안내](docs/proposal-email-button-setup.md)를 참고하세요. 기존 감사 신청 폼은 변경하지 않습니다.
+
 ## 검증
 
 ```sh
 node --test tests/internal-control-inquiry*.test.js
+node --test tests/proposal-request.test.js
 ```
 
 테스트는 외부 호출을 모의 처리하며 실제 문의를 전송하지 않습니다.

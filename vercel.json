@@ -16,6 +16,9 @@
   "functions": {
     "api/internal-control-inquiry.js": {
       "maxDuration": 30
+    },
+    "api/proposal-request.js": {
+      "maxDuration": 30
     }
   }
 }
