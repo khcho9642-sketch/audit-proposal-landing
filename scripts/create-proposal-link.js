@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
-const { issueToken } = require('../lib/proposal-token');
-
-function main(argv) {
+async function main(argv) {
+  const { issueToken } = await import('../lib/proposal-token.mjs');
   const options = {};
   for (let i = 0; i < argv.length; i += 2) {
     const name = argv[i];
@@ -18,15 +17,13 @@ function main(argv) {
   if (base.protocol !== 'https:' || base.pathname !== '/' || base.search || base.hash || base.username || base.password) {
     throw new Error('Base URL must be an HTTPS origin');
   }
-  const token = issueToken(options['--email'], { campaign: options['--campaign'], hours });
+  const token = await issueToken(options['--email'], { campaign: options['--campaign'], hours, secret: process.env.PROPOSAL_TOKEN_SECRET });
   const link = new URL('/api/proposal-request', base);
   link.searchParams.set('token', token);
   process.stdout.write(`${link.toString()}\n`);
 }
 
-try {
-  main(process.argv.slice(2));
-} catch (error) {
+main(process.argv.slice(2)).catch((error) => {
   process.stderr.write(`${error.message}\n`);
   process.exitCode = 1;
-}
+});
