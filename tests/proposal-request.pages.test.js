@@ -137,6 +137,45 @@ test('uncertain provider response retains reservation; definite rejection can re
   }
 });
 
+test('timeout and rate-limit provider responses do not release the reservation', async () => {
+  const [{ issueToken }] = await modules;
+  const savedFetch = global.fetch;
+  const savedInfo = console.info;
+  const redis = new Map();
+  let sends = 0;
+  try {
+    console.info = () => {};
+    global.fetch = async (url, options) => {
+      if (url === 'https://api.resend.com/emails') {
+        sends++;
+        const campaign = JSON.parse(options.body).text;
+        return result('not confirmed', campaign.includes('timeout-response') ? 408 : 429);
+      }
+      const [cmd, key, value] = JSON.parse(options.body);
+      if (cmd === 'SET') {
+        if (options.body.includes('"NX"') && redis.has(key)) return result(null);
+        redis.set(key, value);
+        return result('OK');
+      }
+      if (cmd === 'GET') return result(redis.get(key) || null);
+      if (cmd === 'DEL') {
+        redis.delete(key);
+        return result(1);
+      }
+      throw new Error('unexpected Redis command');
+    };
+    for (const campaign of ['timeout-response', 'rate-limit-response']) {
+      const token = await issueToken(recipient, { secret, campaign });
+      assert.equal((await request('POST', token)).status, 502);
+      assert.equal((await request('POST', token)).status, 202);
+    }
+    assert.equal(sends, 2);
+  } finally {
+    global.fetch = savedFetch;
+    console.info = savedInfo;
+  }
+});
+
 test('accepted mail with failed Redis status write cannot be sent again', async () => {
   const [{ issueToken }] = await modules;
   const savedFetch = global.fetch;
@@ -180,3 +219,4 @@ test('missing mail secret fails closed before any external request', async () =>
     console.info = savedInfo;
   }
 });
+
