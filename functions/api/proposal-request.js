@@ -98,13 +98,13 @@ async function sendNotification(config, payload, id) {
       from: config.from,
       to: [config.adminEmail],
       subject: '무료 감사 제안서 신청 알림',
-      text: `무료 감사 제안서 이메일 신청이 접수되었습니다.\n\n신청자 이메일: ${payload.recipient}\n캠페인: ${payload.campaign}\n`,
+      text: `무료 감사 제안서 이메일 신청이 접수되었습니다.\n\n원래 메일 수신 주소: ${payload.recipient}\n캠페인: ${payload.campaign}\n`,
     }),
     signal: AbortSignal.timeout(8000),
   });
   if (!response.ok) {
     const error = new Error('Email provider did not accept request');
-    error.definiteRejection = response.status >= 400 && response.status < 500 && response.status !== 409;
+    error.definiteRejection = response.status >= 400 && response.status < 500 && ![408, 409, 425, 429].includes(response.status);
     throw error;
   }
 }
@@ -192,3 +192,4 @@ export async function onRequest({ request, env }) {
   }
   return respond(200, 'sent', '신청이 접수되었습니다', '담당자에게 신청 알림이 접수되었습니다.');
 }
+
