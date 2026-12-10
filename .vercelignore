@@ -2,9 +2,12 @@ tests/
 .env*
 .git/
 .vercel/
+.wrangler/
 .superdesign/
 scripts/
 docs/
 apps-script/
+workers/
+pages-baseline/
 integrations/
 README.md

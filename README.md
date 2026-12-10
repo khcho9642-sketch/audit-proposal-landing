@@ -13,7 +13,11 @@ HTML/CSS/JS로 구성된 회계감사 및 내부회계 서비스 사이트입니
 - `service-pages.css`: 서비스 페이지 공통 스타일
 - `images/`: 페이지에서 사용하는 WebP 이미지
 
-## 배포
+## 운영 이메일 신청
+
+운영 도메인의 이메일 신청 경로는 Cloudflare Pages와 Google Apps Script를 사용합니다. 링크 생성, 상태 관리, 테스트 및 운영 배포 절차는 [이메일 신청 운영 설명서](docs/email-campaign.md)에 있습니다.
+
+## 이전 Vercel 배포 구성
 
 기존 Vercel 프로젝트 `audit-proposal-landing`의 루트에서 배포합니다. 정적 페이지는 별도 빌드가 필요 없으며, 내부회계 문의 API는 `/api`의 Node.js 함수를 사용합니다. 함수 응답 제한은 `vercel.json`에서 30초로 설정합니다.
 

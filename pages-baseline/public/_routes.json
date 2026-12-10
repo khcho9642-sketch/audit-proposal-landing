@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "include": [
+    "/api/internal-control-inquiry",
+    "/api/internal-control-inquiry/",
+    "/api/proposal-inquiry",
+    "/api/proposal-inquiry/"
+  ],
+  "exclude": []
+}

@@ -1,0 +1,2 @@
+# Preserve the exact bytes of the verified Cloudflare Pages release.
+pages-baseline/** -text

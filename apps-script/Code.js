@@ -2,7 +2,8 @@ const SPREADSHEET_TITLE = '회계감사 제안서 신청';
 const SHEET_NAME = '시트1';
 const ADMIN_EMAIL = 'khcho9642@gmail.com';
 
-function doGet() {
+function doGet(e) {
+  if (e && e.parameter && isEmailCampaignRequest_(e.parameter)) return emailCampaignGet_(e);
   const spreadsheet = getSpreadsheet_();
   const sheet = getSheet_(spreadsheet);
   return json_({
@@ -17,6 +18,7 @@ function doGet() {
 }
 
 function doPost(e) {
+  if (e && e.parameter && isEmailCampaignRequest_(e.parameter)) return emailCampaignPost_(e);
   try {
     const payload = parsePayload_(e);
     const receivedAt = new Date();
