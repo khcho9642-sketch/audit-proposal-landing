@@ -297,6 +297,22 @@ test('test invitation uses the designated address, personal request link and hom
   assert.equal(msg.to, manager);
   assert.equal(msg.cc, undefined);
   assert.equal(msg.bcc, undefined);
+  const cta = '무료 감사 제안서 이메일로 받기';
+  const greeting = '안녕하세요. 재무·회계 담당자님.';
+  const homeLink = '회계감사 서비스 자세히 보기';
+  for (const body of [msg.htmlBody, msg.body]) {
+    assert.equal(body.split(cta).length - 1, 1, 'one application CTA');
+    assert.equal(body.split(url).length - 1, 1, 'one personalized URL');
+    const ctaIndex = body.indexOf(cta);
+    const guidanceIndex = body.indexOf('한 번 누르면 신청이 접수됩니다');
+    const greetingIndex = body.indexOf(greeting);
+    const homeIndex = body.indexOf(homeLink);
+    assert.ok(ctaIndex < guidanceIndex && guidanceIndex < greetingIndex, 'CTA and instructions precede the greeting');
+    assert.ok(greetingIndex < homeIndex, 'homepage link remains below the introduction');
+  }
+  const bannerIndex = msg.htmlBody.indexOf('2027 사업연도 외부감사 제안');
+  assert.ok(bannerIndex >= 0 && bannerIndex < msg.htmlBody.indexOf(cta), 'HTML banner precedes the CTA');
+  assert.ok(msg.body.startsWith(cta + '\n' + url), 'plain text opens with the application link');
   assert.ok(msg.htmlBody.includes('href="' + url + '"'));
   assert.match(msg.htmlBody, /href="https:\/\/audit-proposal\.intellic\.co\.kr\/"/);
   assert.ok(msg.body.includes(url));
