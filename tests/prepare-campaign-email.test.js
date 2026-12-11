@@ -20,7 +20,8 @@ test('mail preparation accepts public and previously issued Apps Script links', 
     assert.equal(result.status, 0, result.stderr);
     const html = fs.readFileSync(result.stdout.trim(), 'utf8');
     const links = Array.from(html.matchAll(/<a href="([^"]+)"/g), m => m[1].replace(/&amp;/g, '&'));
-    assert.deepEqual(links, [url, homepage + '/']);
+    assert.deepEqual(links, [homepage + '/email-request' + query, homepage + '/']);
+    assert.match(html, /버튼을 한 번 누르면 신청이 접수됩니다/);
     assert.doesNotMatch(html, /mailto:|<\?=/);
   }
 });

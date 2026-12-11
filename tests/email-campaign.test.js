@@ -95,11 +95,12 @@ function start() {
   const invite = (name = company, email = applicant) => context.getOrCreateEmailInvitation_(name, email);
   function get(url) { return context.doGet({ parameter: Object.fromEntries(new URL(url).searchParams) }).getContent(); }
   function challenge(url) {
-    const html = get(url);
-    assert.match(html, /<form\b[^>]*method=["']post["']/i);
-    const match = html.match(/name=["']challenge["']\s+value=["']([^"']+)["']/);
-    assert.ok(match, 'confirmation requires a challenge from the open page');
-    return match[1];
+    const backendUrl = new URL(url);
+    backendUrl.searchParams.set('format', 'json');
+    const state = JSON.parse(get(backendUrl));
+    assert.equal(state.state, 'confirm');
+    assert.match(state.challenge, /^[a-f0-9]{64}$/);
+    return state.challenge;
   }
   function post(url, nonce, extra = {}) {
     const form = new URLSearchParams(new URL(url).search);
@@ -179,7 +180,7 @@ test('issued links survive the change to a new deployment and revoked invitation
   const nextBase = 'https://script.google.com/macros/s/another-deployment/exec';
   app.settings.set('EMAIL_CAMPAIGN_WEB_APP_URL', nextBase);
   assert.equal(app.invite().url, url);
-  assert.ok(app.get(url).includes('action="' + url.split('?')[0] + '"'));
+  assert.ok(app.get(url).includes('href="' + url.replace('&', '&amp;') + '"'));
   assert.ok(app.invite('두 번째 가상 회사', 'another@example.test').url.startsWith(nextBase + '?'));
   const challenge = app.challenge(url);
   app.rows[1][5] = '초대 취소';
@@ -195,11 +196,12 @@ test('repeated security-scanner GET requests cannot record applications or send 
   const original = structuredClone(app.rows);
   for (let attempt = 0; attempt < 3; attempt++) {
     const html = app.get(url);
-    assert.match(html, /<button\b/i);
-    assert.doesNotMatch(html, /onload=|\.submit\s*\(|http-equiv=["']refresh/i);
+    assert.ok(html.includes('href="' + url.replace('&', '&amp;') + '"'));
+    assert.doesNotMatch(html, /<button\b|<form\b|onload=|\.submit\s*\(|http-equiv=["']refresh/i);
   }
   assert.deepEqual(app.rows, original);
   assert.equal(app.mail.length, 0);
+  assert.equal(app.cache.size, 0);
   assert.equal(app.websiteRows.length, 1);
 });
 
@@ -278,14 +280,17 @@ test('test invitation uses the designated address, personal request link and hom
   const url = 'https://audit-proposal.intellic.co.kr/email-request?action=emailRequest&t=' + 'A'.repeat(43);
   const sent = [];
   const context = {
-    getOrCreateEmailInvitation_: (name, email) => { assert.ok(name); assert.equal(email, manager); return { url }; },
     HtmlService: { createTemplateFromFile(name) {
       assert.equal(name, 'CampaignEmail');
       return { evaluate() { const output = html.replace('<?= requestUrl ?>', this.requestUrl); return { getContent: () => output }; } };
     } },
     MailApp: { sendEmail: message => sent.push(message) }
   };
-  vm.runInNewContext(fs.readFileSync(path.join(files, 'CampaignMailer.gs'), 'utf8'), context);
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(files, 'EmailCampaign.gs'), 'utf8'), context);
+  const previous = url.replace('https://audit-proposal.intellic.co.kr/email-request', 'https://script.google.com/macros/s/test/exec');
+  context.getOrCreateEmailInvitation_ = (name, email) => { assert.ok(name); assert.equal(email, manager); return {url: previous}; };
+  vm.runInContext(fs.readFileSync(path.join(files, 'CampaignMailer.gs'), 'utf8'), context);
   context.sendCampaignTestEmail_();
   assert.equal(sent.length, 1);
   const [msg] = sent;
@@ -295,5 +300,8 @@ test('test invitation uses the designated address, personal request link and hom
   assert.ok(msg.htmlBody.includes('href="' + url + '"'));
   assert.match(msg.htmlBody, /href="https:\/\/audit-proposal\.intellic\.co\.kr\/"/);
   assert.ok(msg.body.includes(url));
+  assert.match(msg.htmlBody, /버튼을 한 번 누르면 신청이 접수됩니다/);
+  assert.match(msg.body, /링크를 한 번 누르면 신청이 접수됩니다/);
+  assert.doesNotMatch(msg.htmlBody + msg.body, /script\.google\.com/);
   assert.doesNotMatch(msg.htmlBody + msg.body, /mailto:|전\s*삼일회계법인|계약\s*체결/);
 });

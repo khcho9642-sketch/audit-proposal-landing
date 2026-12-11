@@ -15,7 +15,7 @@ HTML/CSS/JS로 구성된 회계감사 및 내부회계 서비스 사이트입니
 
 ## 운영 이메일 신청
 
-운영 도메인의 이메일 신청 경로는 Cloudflare Pages와 Google Apps Script를 사용합니다. 링크 생성, 상태 관리, 테스트 및 운영 배포 절차는 [이메일 신청 운영 설명서](docs/email-campaign.md)에 있습니다.
+운영 도메인의 이메일 신청 경로는 Cloudflare Pages와 Google Apps Script를 사용합니다. 수신자가 메일 버튼을 한 번 누르면 신청을 접수하고 관리자에게 알립니다. 링크 생성, 상태 관리, 테스트 및 운영 배포 절차는 [이메일 신청 운영 설명서](docs/email-campaign.md)에 있습니다.
 
 ## 이전 Vercel 배포 구성
 

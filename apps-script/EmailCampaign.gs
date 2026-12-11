@@ -182,7 +182,7 @@ function findEmailInvitation_(token) {
     console.warn('Email invitation lookup: identity signature mismatch');
     return null;
   }
-  return {sheet: sheet, row: row, index: index, baseUrl: baseUrl};
+  return {sheet: sheet, row: row, index: index};
 }
 
 function isEmailCampaignRequest_(params) {
@@ -197,9 +197,10 @@ function emailCampaignGet_(e) {
     const invite = findEmailInvitation_(token);
     if (!invite) return emailCampaignPage_(e, 'invalid');
     if (invite.row[4]) return emailCampaignPage_(e, 'already');
+    if (e.parameter.format !== 'json') return emailCampaignPage_(e, 'legacy', {token: token});
     const challenge = emailCampaignRandom_();
     CacheService.getScriptCache().put('email-confirm:' + challenge, token, 900);
-    return emailCampaignPage_(e, 'confirm', {token: token, challenge: challenge, url: invite.baseUrl});
+    return emailCampaignPage_(e, 'confirm', {challenge: challenge});
   } catch (error) {
     console.error('Email invitation lookup failed: ' + error.name);
     return emailCampaignPage_(e, 'error');
@@ -280,7 +281,7 @@ function emailCampaignPage_(e, state, data) {
     return json_(state === 'confirm' ? {state: state, challenge: data.challenge} : {state: state});
   }
   const messages = {
-    confirm: ['무료 감사 제안서 신청', '아래 버튼을 누르면 초대 메일을 받으신 주소로 제안서를 신청합니다.'],
+    legacy: ['이전 버전의 초대 링크입니다', '아래 신청 링크를 열면 담당 회계사에게 제안서 요청이 접수됩니다.'],
     success: ['신청이 접수되었습니다', '회계사가 신청 내용을 확인한 뒤 등록된 이메일로 제안서를 보내드립니다.'],
     already: ['이미 접수된 신청입니다', '회계사가 확인 후 등록된 이메일로 제안서를 보내드립니다.'],
     expired: ['확인 시간이 지났습니다', '메일에 있는 신청 링크를 다시 열어 주세요.'],
@@ -288,21 +289,16 @@ function emailCampaignPage_(e, state, data) {
     error: ['잠시 후 다시 시도해 주세요', '메일에서 링크를 다시 열면 신청 상태를 확인할 수 있습니다.']
   };
   const message = messages[state];
-  // Dynamic values are limited to approved HTTPS URLs and base64url/hex tokens.
-  const form = state === 'confirm' ? '<form action="' + data.url + '" method="post" target="_top" ' +
-    'onsubmit="if(navigator.userActivation &amp;&amp; !navigator.userActivation.isActive)event.preventDefault()">' +
-    '<input type="hidden" name="action" value="emailRequest">' +
-    '<input type="hidden" name="t" value="' + data.token + '">' +
-    '<input type="hidden" name="challenge" value="' + data.challenge + '">' +
-    '<button type="submit" name="intent" value="confirm">제안서 신청 확인</button></form>' : '';
+  // The Google-hosted HTML runs in a sandboxed frame. The website handles top-level mail clicks.
+  const link = state === 'legacy' ? '<p><a rel="noreferrer" target="_top" href="' + EMAIL_CAMPAIGN_WEB_APP +
+    '?action=emailRequest&amp;t=' + data.token + '">무료 감사 제안서 이메일로 받기</a></p>' : '';
   return HtmlService.createHtmlOutput('<!doctype html><html lang="ko"><head><meta charset="utf-8">' +
     '<meta name="referrer" content="no-referrer"><style>*{box-sizing:border-box}body{margin:0;background:#f4f7f9;' +
     'color:#172b37;font:16px/1.6 system-ui,sans-serif;padding:48px 16px}main{max-width:520px;margin:auto;' +
     'background:#fff;padding:clamp(24px,7vw,44px);border-top:4px solid #164b56;border-radius:8px}' +
-    'h1{font-size:1.5rem;line-height:1.35;margin:0 0 16px}p{margin:0 0 20px}button{background:#164b56;' +
-    'color:#fff;font:inherit;font-weight:650;border:0;border-radius:6px;padding:12px 22px;cursor:pointer}' +
+    'h1{font-size:1.5rem;line-height:1.35;margin:0 0 16px}p{margin:0 0 20px}' +
     'a{display:inline-block;margin-top:16px;color:#164b56}</style></head><body><main><h1>' +
-    message[0] + '</h1><p>' + message[1] + '</p>' + form +
+    message[0] + '</h1><p>' + message[1] + '</p>' + link +
     '<a href="https://audit-proposal.intellic.co.kr/" target="_top" rel="noreferrer">회계감사 홈페이지</a>' +
     '</main></body></html>').setTitle(message[0]).addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }

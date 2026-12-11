@@ -18,7 +18,8 @@ function prepareEmail() {
   if (template.split(placeholder).length !== 2) {
     throw new Error('메일 템플릿의 신청 링크 위치를 확인해 주세요.');
   }
-  const html = template.replace(placeholder, url.replace(/&/g, '&amp;'));
+  const publicUrl = publicEndpoint + url.slice(invitation[1].length);
+  const html = template.replace(placeholder, publicUrl.replace(/&/g, '&amp;'));
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-proposal-mail-'));
   const filename = path.join(directory, 'proposal.html');
   fs.writeFileSync(filename, html, { encoding: 'utf8', mode: 0o600 });

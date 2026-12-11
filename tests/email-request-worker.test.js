@@ -1,11 +1,19 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const vm = require('node:vm');
 
 const worker = import('../workers/email-request/worker.mjs');
 const base = 'https://audit-proposal.intellic.co.kr/email-request';
 const token = 'a'.repeat(43), challenge = 'b'.repeat(64);
 const query = '?action=emailRequest&t=' + token;
 const form = { action: 'emailRequest', t: token, challenge, intent: 'confirm' };
+const browserNavigation = {
+  'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-User': '?1'
+};
+
+function linkClick(url = base + query, headers = {}) {
+  return new Request(url, { headers: { ...browserNavigation, ...headers } });
+}
 
 function submission(values = {}, options = {}) {
   return new Request(base, { method: 'POST', body: new URLSearchParams({ ...form, ...values }), ...options });
@@ -21,9 +29,9 @@ async function exercise(request, result) {
   return { calls, response, html: await response.text() };
 }
 
-test('GET loads a same-site confirmation without forwarding cookies or personally identifying query parameters', async () => {
-  const request = new Request(base + query + '&email=private%40example.test&intent=confirm', {
-    headers: { Cookie: 'account=private', Authorization: 'Bearer local-test' }
+test('a top-level email click gets a read-only challenge and uses a hidden form to apply without a second button', async () => {
+  const request = linkClick(base + query + '&email=private%40example.test&intent=confirm', {
+    Cookie: 'account=private', Authorization: 'Bearer local-test'
   });
   const { calls, response, html } = await exercise(request, { state: 'confirm', challenge });
   assert.equal(calls.length, 1);
@@ -37,10 +45,121 @@ test('GET loads a same-site confirmation without forwarding cookies or personall
   assert.equal(response.status, 200);
   assert.match(response.headers.get('Cache-Control'), /no-store/);
   assert.equal(response.headers.get('Referrer-Policy'), 'no-referrer');
-  assert.match(html, /<form action="\/email-request" method="post">/);
-  assert.ok(html.includes('name="challenge" value="' + challenge + '"'));
-  assert.match(html, /<button type="submit" name="intent" value="confirm">/);
-  assert.doesNotMatch(html, /<script\b|mailto:|script\.google|private@example\.test|onload=/i);
+  const formTag = html.match(/<form\b[^>]+>/i)?.[0] || '';
+  assert.match(formTag, /\baction="\/email-request"/i);
+  assert.match(formTag, /\bmethod="post"/i);
+  assert.match(formTag, /\bhidden\b/i);
+  assert.deepEqual(hiddenFields(html), form);
+  assert.match(html, /<noscript>[\s\S]+?<\/noscript>/i);
+  const nonce = html.match(/<script\b[^>]*\bnonce="([^"]+)"/i)?.[1];
+  assert.ok(nonce, 'the auto-submit script must be allowed by its own response CSP');
+  assert.ok(response.headers.get('Content-Security-Policy').includes("'nonce-" + nonce + "'"));
+  assert.doesNotMatch(html, /<button\b|mailto:|script\.google|private@example\.test|onload=/i);
+});
+
+function hiddenFields(html) {
+  const values = {};
+  for (const tag of html.match(/<input\b[^>]*>/gi) || []) {
+    assert.match(tag, /\btype="hidden"/i);
+    values[tag.match(/\bname="([^"]+)"/i)[1]] = tag.match(/\bvalue="([^"]*)"/i)[1];
+  }
+  return values;
+}
+
+// Evaluate the exact script returned to the browser; a native form submission is the
+// only stubbed browser effect. Animation frames let visibility change before paint.
+function renderDocument(html, { visibility = 'visible', prerender = false, framed = false } = {}) {
+  const document = new EventTarget();
+  const window = new EventTarget();
+  const frames = [];
+  const submits = [];
+  const application = { submit() { submits.push(hiddenFields(html)); } };
+  document.getElementById = id => id === 'application' ? application : null;
+  document.visibilityState = visibility;
+  document.prerendering = prerender;
+  window.top = framed ? {} : window;
+  window.self = window;
+  window.document = document;
+  window.requestAnimationFrame = callback => frames.push(callback);
+  const script = html.match(/<script\b[^>]*>([\s\S]*?)<\/script>/i);
+  assert.ok(script, 'expected an auto-submit script');
+  vm.runInNewContext(script[1], {
+    document, window, self: window, top: window.top,
+    requestAnimationFrame: window.requestAnimationFrame,
+    addEventListener: window.addEventListener.bind(window)
+  });
+  function paint() {
+    for (const callback of frames.splice(0)) callback();
+  }
+  return { document, window, submits, paint };
+}
+
+test('one visible click submits exactly once even if browser lifecycle events repeat', async () => {
+  const { html } = await exercise(linkClick(), { state: 'confirm', challenge });
+  const ui = renderDocument(html);
+  ui.window.dispatchEvent(new Event('pageshow'));
+  ui.document.dispatchEvent(new Event('visibilitychange'));
+  ui.paint();
+  ui.paint();
+  ui.window.dispatchEvent(new Event('pageshow'));
+  ui.paint();
+  assert.deepEqual(ui.submits, [form]);
+
+  const sent = await exercise(submission(ui.submits[0], { headers: {
+    Origin: new URL(base).origin, 'Sec-Fetch-Site': 'same-origin',
+    'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document'
+  } }), { state: 'success' });
+  assert.equal(sent.calls.length, 1);
+  assert.equal(sent.calls[0].method, 'POST');
+  assert.match(sent.html, /신청이 접수되었습니다/);
+  const duplicate = await exercise(linkClick(), { state: 'already' });
+  assert.match(duplicate.html, /이미 접수된 신청입니다/);
+  assert.doesNotMatch(duplicate.html, /<script\b|<form\b/);
+});
+
+test('a hidden document or prerender waits for activation; an embedded document never submits', async () => {
+  const { html } = await exercise(linkClick(), { state: 'confirm', challenge });
+  const background = renderDocument(html, { visibility: 'hidden' });
+  background.paint();
+  assert.equal(background.submits.length, 0);
+  background.document.visibilityState = 'visible';
+  background.document.dispatchEvent(new Event('visibilitychange'));
+  background.paint();
+  background.paint();
+  assert.equal(background.submits.length, 1);
+
+  const preview = renderDocument(html, { prerender: true });
+  preview.paint();
+  assert.equal(preview.submits.length, 0);
+  preview.document.prerendering = false;
+  preview.document.dispatchEvent(new Event('prerenderingchange'));
+  preview.paint();
+  preview.paint();
+  assert.equal(preview.submits.length, 1);
+
+  const embed = renderDocument(html, { framed: true });
+  embed.window.dispatchEvent(new Event('pageshow'));
+  embed.paint();
+  assert.equal(embed.submits.length, 0);
+});
+
+test('plain link checks, API fetches, iframes and explicit previews never receive a submission challenge', async () => {
+  const probes = [
+    {}, { 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' },
+    { ...browserNavigation, 'Sec-Fetch-User': '?0' },
+    { ...browserNavigation, 'Sec-Fetch-Mode': 'cors' },
+    { ...browserNavigation, 'Sec-Fetch-Dest': 'iframe' },
+    { ...browserNavigation, 'Sec-Purpose': 'prefetch;prerender' },
+    { ...browserNavigation, Purpose: 'prefetch' },
+    { ...browserNavigation, 'X-Purpose': 'preview' },
+    { ...browserNavigation, 'X-Moz': 'prefetch' }
+  ];
+  for (const headers of probes) {
+    const { calls, html } = await exercise(new Request(base + query, { headers }), { state: 'confirm', challenge });
+    assert.deepEqual(calls, [], JSON.stringify(headers));
+    assert.doesNotMatch(html, /<form\b|<script\b|신청이 접수되었습니다/);
+    assert.ok(!html.includes(challenge));
+  }
 });
 
 test('POST sends only allowlisted form values; confirmed and duplicate applications have separate pages', async () => {
@@ -82,8 +201,8 @@ test('HEAD, wrong path, unsupported method and incomplete, cross-origin or overs
 
 test('an unreadable, mismatched or failed receipt cannot produce a success page', async () => {
   const failures = [
-    [new Request(base + query), { state: 'success' }],
-    [new Request(base + query), { state: 'confirm', challenge: '<unexpected>' }],
+    [linkClick(), { state: 'success' }],
+    [linkClick(), { state: 'confirm', challenge: '<unexpected>' }],
     [submission(), { state: 'confirm', challenge }],
     [submission(), { state: 'unknown' }],
     [submission(), () => new Response('Google account selection', { status: 200 })],

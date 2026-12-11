@@ -1,5 +1,8 @@
 // Apps Script names ending in "_" are private to server-side code.
-function renderCampaignEmail_(requestUrl) {
+function renderCampaignEmail_(issuedUrl) {
+  const match = typeof issuedUrl === 'string' && issuedUrl.match(/\?action=emailRequest&t=([A-Za-z0-9_-]{43})$/);
+  if (!match || !emailCampaignIssuedBase_(issuedUrl, match[1])) throw new Error('기업별 신청 링크를 확인해 주세요.');
+  const requestUrl = EMAIL_CAMPAIGN_WEB_APP + match[0];
   const template = HtmlService.createTemplateFromFile('CampaignEmail');
   template.requestUrl = requestUrl;
   return {
@@ -15,7 +18,7 @@ AI 기반 감사 자동화: 재무자료 분석, 계정별 대사 및 반복 업
 
 무료 감사 제안서 이메일로 받기
 ${requestUrl}
-신청을 확인하시면 담당 회계사가 이 메일 주소로 제안서를 보내드립니다.
+링크를 한 번 누르면 신청이 접수됩니다. 담당 회계사가 이 메일 주소로 제안서를 보내드립니다.
 회계감사 서비스 자세히 보기: https://audit-proposal.intellic.co.kr/
 
 감사는 끝나도, 결산 경쟁력은 남습니다.
