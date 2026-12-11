@@ -78,7 +78,21 @@ function start() {
       },
       formatDate: date => new Date(date).toISOString()
     },
-    HtmlService: { createHtmlOutput: output },
+    HtmlService: {
+      createHtmlOutput: output,
+      createTemplateFromFile(name) {
+        assert.equal(name, 'CampaignEmail');
+        const source = fs.readFileSync(path.join(__dirname, '..', 'apps-script', name + '.html'), 'utf8');
+        return { evaluate() {
+          // Emulate HtmlService's escaping printing scriptlets in this template's text and href.
+          return output(source.replace(/<\?=\s*(\w+)\s*\?>/g, (_, key) => {
+            assert.equal(typeof this[key], 'string', 'template value: ' + key);
+            return this[key].replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+          }));
+        } };
+      }
+    },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: output },
     MailApp: {
       getRemainingDailyQuota: () => state.quota,
@@ -88,7 +102,7 @@ function start() {
       }
     }
   });
-  for (const file of ['Code.js', 'EmailCampaign.gs']) {
+  for (const file of ['Code.js', 'EmailCampaign.gs', 'CampaignMailer.gs']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', file), 'utf8'), context, { filename: file });
   }
   context.setupEmailCampaign_();
@@ -274,35 +288,45 @@ test('ambiguous mail result leaves a reviewable request and suppresses automatic
   assert.equal(app.rows[1][6], '확인 필요');
 });
 
-test('test invitation uses the designated address, personal request link and homepage button', () => {
-  const files = path.join(__dirname, '..', 'apps-script');
-  const html = fs.readFileSync(path.join(files, 'CampaignEmail.html'), 'utf8');
-  const url = 'https://audit-proposal.intellic.co.kr/email-request?action=emailRequest&t=' + 'A'.repeat(43);
-  const sent = [];
-  const context = {
-    HtmlService: { createTemplateFromFile(name) {
-      assert.equal(name, 'CampaignEmail');
-      return { evaluate() { const output = html.replace('<?= requestUrl ?>', this.requestUrl); return { getContent: () => output }; } };
-    } },
-    MailApp: { sendEmail: message => sent.push(message) }
-  };
-  vm.createContext(context);
-  vm.runInContext(fs.readFileSync(path.join(files, 'EmailCampaign.gs'), 'utf8'), context);
-  const previous = url.replace('https://audit-proposal.intellic.co.kr/email-request', 'https://script.google.com/macros/s/test/exec');
-  context.getOrCreateEmailInvitation_ = (name, email) => { assert.ok(name); assert.equal(email, manager); return {url: previous}; };
-  vm.runInContext(fs.readFileSync(path.join(files, 'CampaignMailer.gs'), 'utf8'), context);
-  context.sendCampaignTestEmail_();
-  assert.equal(sent.length, 1);
-  const [msg] = sent;
+test('renders the company registered to the specific invitation in the subject and both bodies', () => {
+  const app = start();
+  const first = app.invite();
+  const name = '주식회사 A&B <기술> $&';
+  const second = app.invite(name, 'other@example.test');
+  const message = app.context.renderCampaignEmail_(second.url);
+  assert.equal(message.subject, '[' + name + '] 2027 사업연도 외부감사 제안 | 한길회계법인');
+  assert.ok(message.body.includes('안녕하세요, ' + name + ' 재무·회계 담당자님.'));
+  assert.ok(message.htmlBody.includes('안녕하세요, 주식회사 A&amp;B &lt;기술&gt; $&amp; 재무·회계 담당자님.'));
+  assert.ok(!message.htmlBody.includes('<기술>'));
+  assert.ok(!message.body.includes(company));
+  assert.ok(!message.body.includes(first.url));
+  const firstMessage = app.context.renderCampaignEmail_(first.url);
+  assert.ok(firstMessage.subject.includes('[' + company + ']'));
+  assert.ok(firstMessage.body.includes('안녕하세요, ' + company + ' 재무·회계 담당자님.'));
+  assert.throws(() => app.context.renderCampaignEmail_(second.url.replace(/t=[^&]+$/, 't=' + 'A'.repeat(43))));
+});
+
+test('test invitation uses the designated address, personalized subject, personal request link and homepage button', () => {
+  const app = start();
+  app.settings.set('EMAIL_CAMPAIGN_WEB_APP_URL', 'https://script.google.com/macros/s/test/exec');
+  app.context.sendCampaignTestEmail_();
+  assert.equal(app.mail.length, 1);
+  const [msg] = app.mail;
+  const [name, email, , issuedUrl] = app.rows[1];
+  assert.equal(email, manager);
+  const url = 'https://audit-proposal.intellic.co.kr/email-request' + new URL(issuedUrl).search;
+  const htmlUrl = url.replace('&', '&amp;');
   assert.equal(msg.to, manager);
+  assert.equal(msg.subject, '[' + name + '] 2027 사업연도 외부감사 제안 | 한길회계법인');
+  assert.equal(msg.subject, app.context.renderCampaignEmail_(issuedUrl).subject);
   assert.equal(msg.cc, undefined);
   assert.equal(msg.bcc, undefined);
   const cta = '무료 감사 제안서 이메일로 받기';
-  const greeting = '안녕하세요. 재무·회계 담당자님.';
+  const greeting = '안녕하세요, ' + name + ' 재무·회계 담당자님.';
   const homeLink = '회계감사 서비스 자세히 보기';
-  for (const body of [msg.htmlBody, msg.body]) {
+  for (const [body, link] of [[msg.htmlBody, htmlUrl], [msg.body, url]]) {
     assert.equal(body.split(cta).length - 1, 1, 'one application CTA');
-    assert.equal(body.split(url).length - 1, 1, 'one personalized URL');
+    assert.equal(body.split(link).length - 1, 1, 'one personalized URL');
     const ctaIndex = body.indexOf(cta);
     const guidanceIndex = body.indexOf('한 번 누르면 신청이 접수됩니다');
     const greetingIndex = body.indexOf(greeting);
@@ -313,7 +337,7 @@ test('test invitation uses the designated address, personal request link and hom
   const bannerIndex = msg.htmlBody.indexOf('2027 사업연도 외부감사 제안');
   assert.ok(bannerIndex >= 0 && bannerIndex < msg.htmlBody.indexOf(cta), 'HTML banner precedes the CTA');
   assert.ok(msg.body.startsWith(cta + '\n' + url), 'plain text opens with the application link');
-  assert.ok(msg.htmlBody.includes('href="' + url + '"'));
+  assert.ok(msg.htmlBody.includes('href="' + htmlUrl + '"'));
   assert.match(msg.htmlBody, /href="https:\/\/audit-proposal\.intellic\.co\.kr\/"/);
   assert.ok(msg.body.includes(url));
   assert.match(msg.htmlBody, /버튼을 한 번 누르면 신청이 접수됩니다/);

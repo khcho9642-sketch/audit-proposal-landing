@@ -2,16 +2,21 @@
 function renderCampaignEmail_(issuedUrl) {
   const match = typeof issuedUrl === 'string' && issuedUrl.match(/\?action=emailRequest&t=([A-Za-z0-9_-]{43})$/);
   if (!match || !emailCampaignIssuedBase_(issuedUrl, match[1])) throw new Error('기업별 신청 링크를 확인해 주세요.');
+  const invite = findEmailInvitation_(match[1]);
+  if (!invite) throw new Error('시트에서 유효한 기업 초대를 찾을 수 없습니다.');
+  const companyName = emailCompany_(invite.row[0]);
   const requestUrl = EMAIL_CAMPAIGN_WEB_APP + match[0];
   const template = HtmlService.createTemplateFromFile('CampaignEmail');
   template.requestUrl = requestUrl;
+  template.companyName = companyName;
   return {
+    subject: `[${companyName}] 2027 사업연도 외부감사 제안 | 한길회계법인`,
     htmlBody: template.evaluate().getContent(),
     body: `무료 감사 제안서 이메일로 받기
 ${requestUrl}
 링크를 한 번 누르면 신청이 접수됩니다. 담당 회계사가 이 메일 주소로 제안서를 보내드립니다.
 
-안녕하세요. 재무·회계 담당자님. 한길회계법인 조경호 공인회계사입니다.
+안녕하세요, ${companyName} 재무·회계 담당자님. 한길회계법인 조경호 공인회계사입니다.
 
 2027 사업연도 외부감사인 선임을 검토하고 계신 기업에 회계감사 서비스를 제안드립니다.
 
@@ -37,7 +42,7 @@ function sendCampaignTestEmail_() {
   const message = renderCampaignEmail_(invitation.url);
   MailApp.sendEmail({
     to: recipient,
-    subject: '[신청 테스트] (광고) 2027 사업연도 외부감사 제안 | 한길회계법인',
+    subject: message.subject,
     name: '한길회계법인 조경호 공인회계사',
     replyTo: 'khcho@hangilac.co.kr',
     body: message.body,
